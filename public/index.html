@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vue CRUD User</title>
+
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+    
+
+</head>
+
+<body class="bg-light">
+
+    <div id="app" class="container py-5">
+
+        <!-- ================= LOGIN / REGISTER ================= -->
+        <div v-if="!isLoggedIn">
+
+            <div class="card shadow mb-4">
+                <div class="card-body">
+
+                    <h3 class="text-center mb-3">
+                        {{ isLogin ? 'Login' : 'Register User' }}
+                    </h3>
+
+                    <div class="text-center mb-3">
+                        <button class="btn btn-sm btn-outline-primary me-2" @click="isLogin = true">Login</button>
+                        <button class="btn btn-sm btn-outline-secondary" @click="isLogin = false">Register</button>
+                    </div>
+
+                    <form v-if="isLogin" @submit.prevent="login">
+                        <input type="email" class="form-control mb-2" v-model="loginForm.email" placeholder="Email"
+                            required>
+                        <input type="password" class="form-control mb-3" v-model="loginForm.password"
+                            placeholder="Password" required>
+
+                        <button class="btn btn-success w-100">Login</button>
+                    </form>
+
+                    <form v-else @submit.prevent="saveUser">
+                        <input class="form-control mb-2" v-model="form.name" placeholder="Nama" required>
+                        <input type="email" class="form-control mb-2" v-model="form.email" placeholder="Email" required>
+                        <input class="form-control mb-2" v-model="form.phone" placeholder="No HP" required>
+                        <input type="password" class="form-control mb-3" v-model="form.password" placeholder="Password"
+                            required>
+
+                        <button class="btn btn-primary w-100">
+                            {{ editId ? 'Update' : 'Simpan' }}
+                        </button>
+                    </form>
+
+                    <div v-if="loginMessage" class="alert mt-3" :class="loginSuccess ? 'alert-success' : 'alert-danger'">
+                        {{ loginMessage }}
+                    </div>
+
+                    <div v-if="message" class="alert alert-success mt-3">
+                        {{ message }}
+                    </div>
+
+                </div>
+            </div>
+
+        </div>
+
+
+        <!-- ================= DASHBOARD ================= -->
+        <div v-else>
+
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h3 class="mb-0">Dashboard User</h3>
+                <div class="d-flex align-items-center gap-3">
+                    <span class="badge bg-info text-dark fs-6">Sesi: {{ timeRemaining }}</span>
+                    <button class="btn btn-danger" @click="logout">Logout</button>
+                </div>
+            </div>
+
+            <div class="card shadow mb-4">
+                <div class="card-body">
+                    <h4>Chart User (Domain Email)</h4>
+                    <canvas id="userChart" style="max-height: 300px;"></canvas>
+                </div>
+            </div>
+
+            <!-- TOOLBAR: Search + Filter + Export -->
+            <div class="card shadow mb-3">
+                <div class="card-body">
+                    <div class="row g-2 align-items-end">
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold">Cari</label>
+                            <input type="text" class="form-control" v-model="searchQuery" placeholder="Cari nama, email, atau no HP...">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold">Filter Domain</label>
+                            <select class="form-select" v-model="domainFilter">
+                                <option value="">Semua Domain</option>
+                                <option v-for="d in domainOptions" :key="d" :value="d">{{ d }}</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label fw-bold">Format</label>
+                            <select class="form-select" v-model="exportFormat">
+                                <option value="csv">CSV</option>
+                                <option value="pdf">PDF</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label fw-bold">&nbsp;</label>
+                            <button class="btn btn-success w-100" @click="exportData">Export</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TABLE -->
+            <div class="card shadow">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h4 class="mb-0">Data User</h4>
+                        <span class="text-muted">Menampilkan {{ paginatedUsers.length }} dari {{ filteredUsers.length }} data</span>
+                    </div>
+
+                    <table class="table table-bordered table-hover">
+                        <thead class="table-dark">
+                            <tr>
+                                <th>No</th>
+                                <th>Nama</th>
+                                <th>Email</th>
+                                <th>No HP</th>
+                                <th>Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="(user, index) in paginatedUsers" :key="user.id">
+                                <td>{{ (currentPage - 1) * perPage + index + 1 }}</td>
+                                <td>{{ user.name }}</td>
+                                <td>{{ user.email }}</td>
+                                <td>{{ user.phone }}</td>
+                                <td>
+                                    <button class="btn btn-warning btn-sm me-1" @click="editUser(user)">Edit</button>
+                                    <button class="btn btn-danger btn-sm" @click="deleteUser(user.id)">Delete</button>
+                                </td>
+                            </tr>
+
+                            <tr v-if="filteredUsers.length === 0">
+                                <td colspan="5" class="text-center">Tidak ada data ditemukan</td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <!-- PAGINATION -->
+                    <nav v-if="totalPages > 1">
+                        <ul class="pagination justify-content-center">
+                            <li class="page-item" :class="{ disabled: currentPage === 1 }">
+                                <a class="page-link" href="#" @click.prevent="changePage(currentPage - 1)">&laquo;</a>
+                            </li>
+                            <li v-for="page in displayedPages" :key="page" class="page-item"
+                                :class="{ active: page === currentPage }">
+                                <a class="page-link" href="#" @click.prevent="changePage(page)">{{ page }}</a>
+                            </li>
+                            <li class="page-item" :class="{ disabled: currentPage === totalPages }">
+                                <a class="page-link" href="#" @click.prevent="changePage(currentPage + 1)">&raquo;</a>
+                            </li>
+                        </ul>
+                    </nav>
+                </div>
+            </div>
+
+        </div>
+
+    </div>
+
+    <script>
+        const { createApp } = Vue;
+
+        const BASE_URL = 'http://localhost:3000';
+
+        createApp({
+            data() {
+                return {
+                    allUsers: [],
+                    message: '',
+                    editId: null,
+
+                    form: {
+                        name: '',
+                        email: '',
+                        phone: '',
+                        password: ''
+                    },
+
+                    loginForm: {
+                        email: '',
+                        password: ''
+                    },
+
+                    loginMessage: '',
+                    loginSuccess: false,
+                    isLogin: true,
+
+                    isLoggedIn: false,
+
+                    searchQuery: '',
+                    domainFilter: '',
+                    exportFormat: 'csv',
+
+                    currentPage: 1,
+                    perPage: 5,
+
+                    sessionTimer: null,
+                    timeRemaining: '--:--'
+                }
+            },
+
+            computed: {
+                filteredUsers() {
+                    let result = this.allUsers;
+
+                    if (this.searchQuery) {
+                        const q = this.searchQuery.toLowerCase();
+                        result = result.filter(u =>
+                            u.name.toLowerCase().includes(q) ||
+                            u.email.toLowerCase().includes(q) ||
+                            u.phone.includes(q)
+                        );
+                    }
+
+                    if (this.domainFilter) {
+                        result = result.filter(u => u.email.endsWith('@' + this.domainFilter));
+                    }
+
+                    return result;
+                },
+
+                paginatedUsers() {
+                    const start = (this.currentPage - 1) * this.perPage;
+                    return this.filteredUsers.slice(start, start + this.perPage);
+                },
+
+                totalPages() {
+                    return Math.ceil(this.filteredUsers.length / this.perPage);
+                },
+
+                domainOptions() {
+                    const domains = [...new Set(this.allUsers.map(u => u.email.split('@')[1]))];
+                    return domains.sort();
+                },
+
+                displayedPages() {
+                    const pages = [];
+                    const total = this.totalPages;
+                    let start = Math.max(1, this.currentPage - 2);
+                    let end = Math.min(total, start + 4);
+                    if (end - start < 4) {
+                        start = Math.max(1, end - 4);
+                    }
+                    for (let i = start; i <= end; i++) {
+                        pages.push(i);
+                    }
+                    return pages;
+                }
+            },
+
+            watch: {
+                searchQuery() {
+                    this.currentPage = 1;
+                },
+                domainFilter() {
+                    this.currentPage = 1;
+                }
+            },
+
+            methods: {
+                authHeaders() {
+                    const token = localStorage.getItem('token');
+                    return token
+                        ? { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }
+                        : { 'Content-Type': 'application/json' };
+                },
+
+                handleUnauthorized(res) {
+                    if (res.status === 401) {
+                        this.logout();
+                        this.loginMessage = 'Sesi telah berakhir, silakan login kembali';
+                        this.loginSuccess = false;
+                        return true;
+                    }
+                    return false;
+                },
+
+                async getUsers() {
+                    try {
+                        const res = await fetch(`${BASE_URL}/api/users`, {
+                            headers: this.authHeaders()
+                        });
+
+                        if (this.handleUnauthorized(res)) return;
+
+                        if (!res.ok) throw new Error('Gagal ambil data');
+
+                        this.allUsers = await res.json();
+
+                        this.$nextTick(() => {
+                            this.renderChart();
+                        });
+
+                    } catch (err) {
+                        console.error(err);
+                    }
+                },
+
+                editUser(user) {
+                    this.form = {
+                        name: user.name,
+                        email: user.email,
+                        phone: user.phone
+                    };
+                    this.editId = user.id;
+                },
+
+                async saveUser() {
+                    try {
+                        let url = `${BASE_URL}/api/users`;
+                        let method = 'POST';
+
+                        if (this.editId) {
+                            url = `${BASE_URL}/api/users/update/${this.editId}`;
+                            method = 'POST';
+                        }
+
+                        const headers = this.editId ? this.authHeaders() : { 'Content-Type': 'application/json' };
+
+                        const res = await fetch(url, {
+                            method: method,
+                            headers: headers,
+                            body: JSON.stringify(this.form)
+                        });
+
+                        if (this.editId && this.handleUnauthorized(res)) return;
+
+                        if (!res.ok) {
+                            const text = await res.text();
+                            console.error('ERROR RESPONSE:', text);
+                            throw new Error('Request gagal');
+                        }
+
+                        const result = await res.json();
+                        this.message = result.message;
+
+                        this.form = { name: '', email: '', phone: '', password: '' };
+                        this.editId = null;
+
+                        this.getUsers();
+
+                    } catch (err) {
+                        console.error(err);
+                    }
+                },
+
+                async deleteUser(id) {
+                    if (!confirm('Yakin mau hapus?')) return;
+
+                    try {
+                        const res = await fetch(`${BASE_URL}/api/users/${id}`, {
+                            method: 'DELETE',
+                            headers: this.authHeaders()
+                        });
+
+                        if (this.handleUnauthorized(res)) return;
+
+                        if (!res.ok) throw new Error('Gagal delete');
+
+                        this.getUsers();
+                    } catch (err) {
+                        console.error(err);
+                    }
+                },
+
+                async login() {
+                    this.loginMessage = '';
+                    this.loginSuccess = false;
+                    try {
+                        const res = await fetch(`${BASE_URL}/api/users/login`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(this.loginForm)
+                        });
+
+                        const result = await res.json();
+
+                        if (!res.ok) {
+                            this.loginSuccess = false;
+                            this.loginMessage = result.message || 'Login gagal';
+                            return;
+                        }
+
+                        this.loginSuccess = true;
+                        this.loginMessage = 'Login berhasil';
+
+                        localStorage.setItem('token', result.token);
+                        this.isLoggedIn = true;
+                        this.startSessionTimer();
+                        this.getUsers();
+
+                    } catch (err) {
+                        this.loginSuccess = false;
+                        this.loginMessage = 'Tidak dapat terhubung ke server';
+                        console.error(err);
+                    }
+                },
+
+                logout() {
+                    localStorage.removeItem('token');
+                    this.isLoggedIn = false;
+                    this.isLogin = true;
+                    this.loginForm = { email: '', password: '' };
+                    this.form = { name: '', email: '', phone: '', password: '' };
+                    this.editId = null;
+                    this.message = '';
+                    this.loginMessage = '';
+                    this.allUsers = [];
+                    this.searchQuery = '';
+                    this.domainFilter = '';
+                    this.currentPage = 1;
+                    this.stopSessionTimer();
+                },
+
+                startSessionTimer() {
+                    this.stopSessionTimer();
+                    const token = localStorage.getItem('token');
+                    if (!token) return;
+
+                    try {
+                        const payload = JSON.parse(atob(token.split('.')[1]));
+                        const expTime = payload.exp * 1000;
+
+                        this.sessionTimer = setInterval(() => {
+                            const now = Date.now();
+                            const remaining = expTime - now;
+
+                            if (remaining <= 0) {
+                                this.stopSessionTimer();
+                                this.logout();
+                                this.loginMessage = 'Sesi telah berakhir, silakan login kembali';
+                                this.loginSuccess = false;
+                                return;
+                            }
+
+                            const mins = Math.floor(remaining / 60000);
+                            const secs = Math.floor((remaining % 60000) / 1000);
+                            this.timeRemaining = mins + ':' + secs.toString().padStart(2, '0');
+                        }, 1000);
+                    } catch (e) {
+                        console.error('Token tidak valid', e);
+                    }
+                },
+
+                stopSessionTimer() {
+                    if (this.sessionTimer) {
+                        clearInterval(this.sessionTimer);
+                        this.sessionTimer = null;
+                    }
+                    this.timeRemaining = '--:--';
+                },
+
+                changePage(page) {
+                    if (page < 1 || page > this.totalPages) return;
+                    this.currentPage = page;
+                },
+
+                exportData() {
+                    if (this.exportFormat === 'pdf') {
+                        this.exportPDF();
+                    } else {
+                        this.exportCSV();
+                    }
+                },
+
+                exportCSV() {
+                    const data = this.filteredUsers;
+
+                    if (data.length === 0) {
+                        alert('Tidak ada data untuk diekspor');
+                        return;
+                    }
+
+                    const headers = ['No', 'Nama', 'Email', 'No HP'];
+                    const rows = data.map((u, i) => [i + 1, u.name, u.email, u.phone]);
+
+                    let csvContent = headers.join(',') + '\n';
+                    rows.forEach(row => {
+                        csvContent += row.map(cell => '"' + cell + '"').join(',') + '\n';
+                    });
+
+                    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+                    const link = document.createElement('a');
+                    link.href = URL.createObjectURL(blob);
+                    link.download = 'users_data.csv';
+                    link.click();
+                    URL.revokeObjectURL(link.href);
+                },
+
+                exportPDF() {
+                    const data = this.filteredUsers;
+
+                    if (data.length === 0) {
+                        alert('Tidak ada data untuk diekspor');
+                        return;
+                    }
+
+                    const { jsPDF } = window.jspdf;
+                    const doc = new jsPDF();
+
+                    doc.setFontSize(16);
+                    doc.text('Data User', 14, 15);
+
+                    const filterLabel = this.domainFilter ? 'Domain ' + this.domainFilter : 'Semua Data';
+                    const searchLabel = this.searchQuery ? ' | Cari: "' + this.searchQuery + '"' : '';
+
+                    doc.setFontSize(10);
+                    doc.text('Filter: ' + filterLabel + searchLabel + '  |  Total: ' + data.length + ' user', 14, 22);
+
+                    const rows = data.map((u, i) => [i + 1, u.name, u.email, u.phone]);
+
+                    doc.autoTable({
+                        head: [['No', 'Nama', 'Email', 'No HP']],
+                        body: rows,
+                        startY: 28,
+                        styles: { fontSize: 10 },
+                        headStyles: { fillColor: [33, 37, 41] }
+                    });
+
+                    doc.save('users_data.pdf');
+                },
+
+                renderChart() {
+                    if (this.chart) {
+                        this.chart.destroy();
+                    }
+
+                    const domainCount = {};
+
+                    this.allUsers.forEach(user => {
+                        const domain = user.email.split('@')[1];
+                        domainCount[domain] = (domainCount[domain] || 0) + 1;
+                    });
+
+                    const ctx = document.getElementById('userChart');
+                    if (!ctx) return;
+
+                    this.chart = new Chart(ctx, {
+                        type: 'bar',
+                        data: {
+                            labels: Object.keys(domainCount),
+                            datasets: [{
+                                label: 'Jumlah User',
+                                data: Object.values(domainCount)
+                            }]
+                        }
+                    });
+                }
+            },
+
+            mounted() {
+                const token = localStorage.getItem('token');
+
+                if (token) {
+                    try {
+                        const payload = JSON.parse(atob(token.split('.')[1]));
+                        const now = Math.floor(Date.now() / 1000);
+
+                        if (payload.exp && payload.exp > now) {
+                            this.isLoggedIn = true;
+                            this.startSessionTimer();
+                            this.getUsers();
+                        } else {
+                            localStorage.removeItem('token');
+                        }
+                    } catch (e) {
+                        localStorage.removeItem('token');
+                    }
+                }
+            },
+
+            beforeUnmount() {
+                this.stopSessionTimer();
+            }
+
+        }).mount('#app');
+    </script>
+
+</body>
+
+</html>
